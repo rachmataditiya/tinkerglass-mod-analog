@@ -13,6 +13,10 @@
 #define TG_RECORD_NTSC_FPS_NUM 60000
 #define TG_RECORD_NTSC_FPS_DEN 1001
 
+#define TG_PANEL_STATUS "/data/tinkerglass/data/analog/analog.status"
+
+#define TG_PLAYBACK_BACKLOG_MS 12
+
 #define TG_GFSK_RESET "/sys/class/gpio/gpio56/value"
 #define TG_GFSK_AMPLIFIER "/sys/class/gpio/gpio91/value"
 #define TG_GFSK_SYNC "/sys/class/gpio/gpio83/value"
