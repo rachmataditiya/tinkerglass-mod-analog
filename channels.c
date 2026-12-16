@@ -483,6 +483,39 @@ static void draw_matrix_content(tg_ui *ui, const conf_t *c, const scan_t *sc, co
     tg_ui_text(ui, TG_FONT_SMALL, PX + PW - sigw - 18, fy + 8, sig, (se && se->hit) ? TG_UI_DOT_GREEN : C_MUTED);
 }
 
+/* Show only measured frequencies. A channel with video stays visible when
+ * another band has a channel at the same frequency. No scan or tune here. */
+static void draw_last_scan(tg_ui *ui, const scan_t *sc)
+{
+    if (!sc->n) return;
+    int lo = sc->e[0].freq, hi = lo;
+    for (int i = 1; i < sc->n; i++) {
+        if (sc->e[i].freq < lo) lo = sc->e[i].freq;
+        if (sc->e[i].freq > hi) hi = sc->e[i].freq;
+    }
+    const int x = PX + 24, w = PW - 48, y = TOP + 520;
+    tg_ui_rect(ui, PX, y - 242, PW, 310, 14, C_PANE_CHIP);
+    tg_ui_text(ui, TG_FONT_BODY, x, y - 230, "Last scan", C_TEXT);
+    const char *key = "Green marks video";
+    tg_ui_text(ui, TG_FONT_SMALL, x + w - tg_ui_text_width(ui, TG_FONT_SMALL, key), y - 223, key, TG_UI_DOT_GREEN);
+    tg_ui_rect(ui, x, y, w, 2, 0, C_DIM);
+    /* scan_insert sorts hits first and strength descending. Paint those last. */
+    for (int i = sc->n - 1; i >= 0; i--) {
+        const ent_t *e = &sc->e[i];
+        const int dx = hi == lo ? w / 2 : (e->freq - lo) * (w - 8) / (hi - lo) + 4;
+        const int h = 4 + (120 + e->dbm) * 160 / 120;
+        tg_ui_rect(ui, x + dx - 4, y - h, 8, h, 2, e->hit ? TG_UI_DOT_GREEN : C_DIM);
+    }
+    char label[24];
+    snprintf(label, sizeof label, "%d MHz", lo);
+    tg_ui_text(ui, TG_FONT_SMALL, hi == lo ? x + (w - tg_ui_text_width(ui, TG_FONT_SMALL, label)) / 2 : x,
+               y + 10, label, C_MUTED);
+    if (hi != lo) {
+        snprintf(label, sizeof label, "%d MHz", hi);
+        tg_ui_text(ui, TG_FONT_SMALL, x + w - tg_ui_text_width(ui, TG_FONT_SMALL, label), y + 10, label, C_MUTED);
+    }
+}
+
 static void draw(tg_ui *ui, const conf_t *c, const scan_t *sc, const list_t *l, const view_t *v)
 {
     static char label[SCAN_MAX + 1][32], detail[SCAN_MAX + 1][48];
@@ -559,6 +592,7 @@ static void draw(tg_ui *ui, const conf_t *c, const scan_t *sc, const list_t *l, 
     };
     tg_ui_pane(ui, &screen);
     if (v->tab == TAB_MATRIX) draw_matrix_content(ui, c, sc, v);
+    if (v->tab == TAB_SEARCH && v->searching < 0) draw_last_scan(ui, sc);
     tg_ui_present(ui);
 }
 

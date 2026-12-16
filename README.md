@@ -20,6 +20,8 @@ nothing. Tested with one NTSC transmitter, on the bench and in flight. What was 
    **last** quick-tune bar and a **Main 5 / More 5** band pager), **Detected** (hits from the last scan, strongest first),
    and **Search** (optional band scan). OK on any channel tunes it, remembers it and closes the page. The console's Home
    shows whether analog is on, the channel and the picture's state.
+   **Search** plots the last scan by frequency, with taller bars for stronger signals and green for detected video.
+   Opening this tab leaves the current channel alone. The graph updates only after a scan.
 3. Push **Up**, then **Left** twice to **Exit Analog**. Press **OK** twice within five seconds to return to DJI.
    You can also choose an aircraft under **Status > Switch**.
 

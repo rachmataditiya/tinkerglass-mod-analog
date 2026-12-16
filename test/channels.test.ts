@@ -255,3 +255,12 @@ test("a repeated scan row takes its new signal rank without duplicating the chan
   assert.equal(hits[1].detail, "Video  ·  -80 dBm");
   assert.equal(cmd(r), "");
 });
+
+test("viewing the last scan never searches, retunes or edits the remembered channel", () => {
+  for (const scan of [null, SCAN, "R 7 5880 0x20 8.00 -75 1\nF 8 5880 0x20 9.00 -68 0\n"]) {
+    const r = root({ conf: ON_AIR, scan, status: STATUS(1) });
+    run(r, TO_SEARCH_FROM_R5 + ",BACK");
+    assert.equal(cmd(r), "");
+    assert.equal(conf(r), ON_AIR);
+  }
+});
