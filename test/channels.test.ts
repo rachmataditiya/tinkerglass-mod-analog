@@ -245,3 +245,13 @@ test("Detected tab lists video hits strongest-first and tunes on OK", () => {
   assert.equal(items[2].selected, true);
   assert.equal(cmd(r), "set-mode analog band B ch 3 freq 5771\n");
 });
+
+test("a repeated scan row takes its new signal rank without duplicating the channel", () => {
+  const r = root({ conf: ON_AIR, scan: SCAN + "R 5 5806 0x1e 5.00 -80 1\n" });
+  const text = join(r, "ui.txt");
+  run(r, "LEFT,LEFT,LEFT,LEFT,LEFT,DOWN,OK,BACK", [], text);
+  const hits = rows(screens(text).at(-1)!).filter(row => row.detail.startsWith("Video"));
+  assert.deepEqual(hits.map(row => row.label), ["B3  ·  5771 MHz", "R5  ·  5806 MHz"]);
+  assert.equal(hits[1].detail, "Video  ·  -80 dBm");
+  assert.equal(cmd(r), "");
+});
