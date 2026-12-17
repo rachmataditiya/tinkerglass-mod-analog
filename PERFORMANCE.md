@@ -25,7 +25,7 @@ before enabling this by default. Hardware checks for the new path are pending.
 
 ## Viewer work
 
-- AArch64 NEON counts 16 phase differences at once with the original threshold and block boundaries.
+- AArch64 NEON computes 16 phase differences at a time. It measures noise relative to the mean of each 64-step block, including a shorter final block.
 - DC correction skips the sample lookup whenever the quantized map leaves all 256 values unchanged. Forgetting an offset clears the flag without rebuilding the table.
 - Each queue signals its consumer when the first item arrives. The decoder signals the cleaner when a full queue has space. The scaler has one waiter. Queue capacities, priorities and screen pacing stay the same.
 - The horizontal scaler computes edge indices once. All 16-byte loads stay within the source row, including the first and last groups. Two available luma lines or the two chroma planes share the same indices and cubic weights. A single available luma line is processed immediately.

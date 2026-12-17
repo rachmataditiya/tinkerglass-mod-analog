@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Feed the real reader and viewer counters without USB, a screen or a writing thread. */
 #define g_out radio_out
+#define g_fields radio_field_info
 #include "../view/radio.c"
+#undef g_fields
 #undef g_out
 static int viewer_main(int, char **) __attribute__((unused));
 #define main viewer_main
@@ -13,7 +15,7 @@ static void frame(void) {
     static uint8_t data[RADIO_FRAME];
     const struct iqp_frame_hdr h = { .magic = IQP_MAGIC, .fmt = IQP_FMT_PHASE8, .n = RADIO_FRAME - sizeof h };
     memcpy(data, &h, sizeof h);
-    R.buf = data; R.head = R.have = 1; R.pos = 0; R.len = sizeof data;
+    R.buf = data; R.head = R.have = 1; R.off = 0; R.len = sizeof data;
     assert(take_frame(sizeof data) == 0);
 }
 
@@ -46,15 +48,33 @@ static void frame_sizes(void) {
     assert(replay(fp, &r) < 0);
     fclose(fp);
     static uint8_t usb[RADIO_FRAME_2];
-    R.buf = usb; R.head = R.have = 1; R.pos = 0; R.len = sizeof usb;
+    R.buf = usb; R.head = R.have = 1; R.off = 0; R.len = sizeof usb;
     memcpy(usb, &h, sizeof h);
     assert(take_frame(sizeof h + 55) < 0);
     h.fmt = IQP_FMT_PHASE8; h.n = OFFSET_BLOCK + 1;
-    memcpy(usb, &h, sizeof h); R.pos = 0;
+    memcpy(usb, &h, sizeof h); R.off = 0;
     assert(take_frame(sizeof usb) < 0 && R.wr == 0);
     h.fmt = IQP_FMT_PH8X2 | IQP_FMT_PAUSE; h.n = 7;
-    memcpy(usb, &h, sizeof h); R.pos = 0;
+    memcpy(usb, &h, sizeof h); R.off = 0;
     assert(!take_frame(sizeof usb) && R.wr == 1);
+    radio_done();
+
+    /* A request carries field timing above the frame count. A fresh ring resets the sample position. */
+    static struct {
+        rsp_t reply;
+        struct iqp_frame_hdr header;
+        uint8_t payload[IQP_IQ8_MRC4_PRELUDE + 2 * 8];
+        struct iqp_stats stats;
+    } packet = {
+        .reply = { MAGIC, CMD_IQ_STREAM_PACKED, IQP_STATUS(8, IQP_FMT_IQ8_MRC4, 0), 0 },
+        .header = { .magic = IQP_MAGIC, .fmt = IQP_FMT_IQ8_MRC4, .n = 8, .lost = 3 },
+        .stats = { .magic = IQP_STATS_MAGIC },
+    };
+    const req_t q = { MAGIC, CMD_IQ_STREAM_PACKED, { hb_a0(1, 16000), RADIO_ALL, 8, IQP_F_CONTINUE } };
+    R.buf = (uint8_t *)&packet; R.off = 0; R.len = sizeof packet;
+    assert(!chunk(&q, NULL) && R.off == sizeof packet && R.wr == 2);
+    const radio_frame_t *next = radio_next(0);
+    assert(next && next->run == 1 && next->pos == 3 && R.pos == 11);
     radio_done();
     R.wr = R.rd = 0;
     R.st = (radio_stats_t){ 0 };
@@ -134,12 +154,15 @@ int main(void) {
     g_out.missed = g_out.missed_clear = 1;
     V.lost = RADIO_RATE / 10;
     R.st.restarts++;
+    const hb_report_t hb = { .on = { 1, 0 }, .looked = 1, .used = 1 };
+    headband_heard(R.run, &hb, WEAK_DB - 1);
     flight_log(LATER_GAIN, "gain event");
     flight_report(5800, start + 10000000, start);
     assert(strstr(web_perf, ",3.000,1,1,1\n"));
     const char *log = g_later.f[LATER_FLIGHT].text, *perf = g_later.f[LATER_PROFILE].text;
     assert(g_later.f[LATER_STREAM].full && g_later.f[LATER_GAIN].full);
     assert(strstr(log, "decoder 1.00%") && strstr(log, "restarts 2") && strstr(log, "pairs 75%"));
+    assert(strstr(log, "headband 100/0 %") && strstr(log, "100% under"));
     assert(strstr(perf, "window=10.000") && strstr(perf, "usb_frame_MiB_s=0.10"));
     assert(strstr(perf, "radio_queue=1 radio_peak=128 radio_overruns=1 decoder_queue=2 decoder_peak=5"));
     assert(strstr(perf, "shown_fields=500 late_fields=3 no_buffer=1 recovered_fields=4"));
@@ -152,6 +175,7 @@ int main(void) {
     radio_done(); C.rd = C.wr;
     flight_report(5800, start + 20500000, start);
     assert(!g_later.f[LATER_STREAM].full && strstr(log, "restarts 0") && strstr(log, "pairs 0%"));
+    assert(!strstr(log, "headband"));
     assert(strstr(perf, "window=10.500") && strstr(perf, "usb_frame_MiB_s=0.00"));
     assert(strstr(perf, "radio_queue=0 radio_peak=1 radio_overruns=0 decoder_queue=0 decoder_peak=2"));
     assert(strstr(perf, "shown_fields=0 late_fields=0 no_buffer=0 recovered_fields=0"));

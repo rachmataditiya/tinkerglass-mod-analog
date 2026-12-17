@@ -63,13 +63,13 @@ int main(void) {
     run(5, 1);  /* free only when the field ends */
     run(6, 0);  /* never free */
     pace_init(&G.p, 0);
-    G.on = G.p.set = g_follow = 1;
+    G.on = G.p.set = 1;
     run(1, 1);  /* no front buffer yet: submit a whole field */
     front = 1;
     G.p.vsync = 100000;
     run(1, 1);
     assert(G.tears > 1);
-    P.clear[0] = 1;
+    g_learn = P.clear[0] = 1;
     run(1, 1);  /* several missed groups still count as one affected clear field */
     return 0;
 }

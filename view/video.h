@@ -9,34 +9,47 @@
 #include <arm_neon.h>
 #endif
 
-/* As in an FM squelch: how many of the steps from sample to sample are longer than the video's
- * deviation allows (3.8 MHz). The line syncs cannot tell, the decoder finds about 200 a field in plain noise.
+/* As in an FM squelch: how many of the steps from sample to sample are a quarter turn (3.8 MHz) off the mean of the
+ * 64 around them. The line syncs cannot tell, the decoder finds about 200 a field in plain noise.
  * A recording with noise added in the receiver's 10 MHz: 0 % for a good picture, 7 % at 3 dB, 13 % at
- * 0 dB, where shapes can still be made out, 19 % at -3 dB, hardly anything; 28 % for noise alone. */
+ * 0 dB, where shapes can still be made out, 19 % at -3 dB, hardly anything; 28 % for noise alone.
+ * Off zero would not do: a bright picture from a transmitter that deviates far is there all the time, and measured as
+ * noise it took the panel off the lines and made the pacer start again. */
 #define NOISE_CLEAR 8           /* %, at most, with the line syncs */
 #define NOISE_ONLY  17
-/* Keep the original modulo-256 phase difference and strict threshold.
- * Do not count a step across radio blocks; the decoder's noise thresholds rely on this. */
-static inline unsigned noise_steps(const uint8_t *ph, int n) {
+#define NOISE_BLOCK 64
+static inline unsigned noise_steps(const uint8_t *ph, int n)
+{
     if (n <= 1) return 0;
     unsigned k = 0;
     int i = 1;
 #if defined(__aarch64__) && !defined(NOISE_NO_NEON)
-    const uint8x16_t bias = vdupq_n_u8(64), threshold = vdupq_n_u8(128);
-    while (n - i >= 16) {
-        /* Accumulate at most 128 groups before reducing, so byte lanes cannot wrap. */
-        const int groups = (n - i) / 16;
-        const int end = i + 16 * (groups > 128 ? 128 : groups);
+    for (; n - i >= NOISE_BLOCK; i += NOISE_BLOCK) {
+        /* Keep the steps for the second pass. Their signed sum fits in 16 bits. */
+        uint8x16_t delta[NOISE_BLOCK / 16];
+        int16x8_t sum = vdupq_n_s16(0);
+        for (int j = 0; j < NOISE_BLOCK / 16; j++) {
+            const uint8_t *p = ph + i + j * 16;
+            delta[j] = vsubq_u8(vld1q_u8(p), vld1q_u8(p - 1));
+            sum = vpadalq_s8(sum, vreinterpretq_s8_u8(delta[j]));
+        }
+        const uint8x16_t bias = vdupq_n_u8((uint8_t)(64 - vaddvq_s16(sum) / NOISE_BLOCK));
         uint8x16_t count = vdupq_n_u8(0);
-        for (; i < end; i += 16) {
-            const uint8x16_t delta = vsubq_u8(vld1q_u8(ph + i), vld1q_u8(ph + i - 1));
-            const uint8x16_t jump = vcgtq_u8(vaddq_u8(delta, bias), threshold);
+        for (int j = 0; j < NOISE_BLOCK / 16; j++) {
+            const uint8x16_t jump = vcgtq_u8(vaddq_u8(delta[j], bias), vdupq_n_u8(128));
             count = vsubq_u8(count, jump); /* true is 0xff, hence +1 modulo 256 */
         }
-        k += vaddlvq_u8(count);
+        k += vaddvq_u8(count);
     }
 #endif
-    for (; i < n; i++) k += (uint8_t)(ph[i] - ph[i - 1] + 64) > 128;
+    while (i < n) {
+        const int e = n - i > NOISE_BLOCK ? i + NOISE_BLOCK : n;
+        int sum = 0;
+        for (int j = i; j < e; j++) sum += (int8_t)(uint8_t)(ph[j] - ph[j - 1]);
+        const uint8_t mean = (uint8_t)(sum / (e - i));
+        for (int j = i; j < e; j++) k += (uint8_t)(ph[j] - ph[j - 1] - mean + 64) > 128;
+        i = e;
+    }
     return k;
 }
 
